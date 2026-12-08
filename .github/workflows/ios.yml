@@ -17,7 +17,12 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-15
+    # Hosted macOS capacity is tight at times: try two runner pools; either result is fine.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
-          shared-key: ios
+          shared-key: ios-${{ matrix.runner }}
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile || bun install
@@ -111,6 +116,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LastWave-ipa
+          name: LastWave-ipa-${{ matrix.runner }}
           path: LastWave.ipa
           if-no-files-found: error
