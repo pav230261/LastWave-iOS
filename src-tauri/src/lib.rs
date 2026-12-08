@@ -638,7 +638,7 @@ pub fn run() {
                 };
                 smtc.startup(hwnd, None);
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             smtc.startup(0, None);
             app.manage(Arc::clone(&smtc));
 

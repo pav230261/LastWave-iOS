@@ -149,6 +149,8 @@ pub struct SmtcService {
     backend: Mutex<Option<win::WindowsSmtc>>,
     #[cfg(target_os = "macos")]
     backend: Mutex<Option<mac::MacNowPlaying>>,
+    #[cfg(target_os = "ios")]
+    backend: Mutex<Option<ios::IosNowPlaying>>,
 }
 
 impl Default for SmtcService {
@@ -165,14 +167,14 @@ impl SmtcService {
             cleared: AtomicBool::new(false),
             macos_now_playing: AtomicBool::new(true),
             action_handler: Arc::new(Mutex::new(None)),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
             backend: Mutex::new(None),
         }
     }
 
     /// Platforms whose desktop shell uses this transport endpoint.
     pub const fn is_supported() -> bool {
-        cfg!(any(target_os = "windows", target_os = "macos"))
+        cfg!(any(target_os = "windows", target_os = "macos", target_os = "ios"))
     }
 
     pub fn set_action_handler(&self, handler: MediaActionHandler) {
@@ -214,6 +216,14 @@ impl SmtcService {
             if let Ok(mut guard) = self.backend.lock() {
                 if guard.is_none() {
                     *guard = mac::MacNowPlaying::new(Arc::clone(&self.action_handler));
+                }
+            }
+        }
+        #[cfg(target_os = "ios")]
+        {
+            if let Ok(mut guard) = self.backend.lock() {
+                if guard.is_none() {
+                    *guard = ios::IosNowPlaying::new(Arc::clone(&self.action_handler));
                 }
             }
         }
@@ -295,7 +305,7 @@ impl SmtcService {
     }
 
     fn push_update(&self, update: &SmtcUpdate) {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
         {
             if let Ok(mut guard) = self.backend.lock() {
                 if let Some(ref mut backend) = *guard {
@@ -303,7 +313,7 @@ impl SmtcService {
                 }
             }
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
         let _ = update;
     }
 
@@ -312,10 +322,10 @@ impl SmtcService {
         if let Ok(mut last) = self.last.lock() {
             *last = None;
         }
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
             self.push_update(&SmtcUpdate::stopped());
         }
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
         {
             if let Ok(mut guard) = self.backend.lock() {
                 *guard = None;
@@ -397,6 +407,103 @@ mod mac {
                 MediaPlayback::Paused { progress }
             };
             let _ = self.controls.set_playback(playback);
+        }
+    }
+}
+
+
+/// iOS lock screen / Control Center: metadata to `MPNowPlayingInfoCenter` and
+/// `MPRemoteCommandCenter` buttons back as actions.
+#[cfg(target_os = "ios")]
+mod ios {
+    use super::*;
+    use std::ptr::NonNull;
+
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSDictionary, NSNumber, NSString};
+    use objc2_media_player::{
+        MPChangePlaybackPositionCommandEvent, MPMediaItemPropertyAlbumTitle, MPMediaItemPropertyArtist,
+        MPMediaItemPropertyPlaybackDuration, MPMediaItemPropertyTitle, MPNowPlayingInfoCenter,
+        MPNowPlayingInfoPropertyElapsedPlaybackTime, MPNowPlayingInfoPropertyPlaybackRate, MPRemoteCommand,
+        MPRemoteCommandCenter, MPRemoteCommandEvent, MPRemoteCommandHandlerStatus,
+    };
+
+    pub(super) struct IosNowPlaying;
+
+    fn register(
+        command: &MPRemoteCommand,
+        handler: &Arc<Mutex<Option<MediaActionHandler>>>,
+        map: fn(&MPRemoteCommandEvent) -> Option<MediaControlAction>,
+    ) {
+        let handler = Arc::clone(handler);
+        let block = RcBlock::new(move |event: NonNull<MPRemoteCommandEvent>| -> MPRemoteCommandHandlerStatus {
+            let event = unsafe { event.as_ref() };
+            let Some(action) = map(event) else {
+                return MPRemoteCommandHandlerStatus::CommandFailed;
+            };
+            let cb = handler.lock().ok().and_then(|g| g.clone());
+            match cb {
+                Some(cb) => {
+                    cb(action);
+                    MPRemoteCommandHandlerStatus::Success
+                }
+                None => MPRemoteCommandHandlerStatus::NoActionableNowPlayingItem,
+            }
+        });
+        unsafe {
+            command.setEnabled(true);
+            let _ = command.addTargetWithHandler(&block);
+        }
+    }
+
+    impl IosNowPlaying {
+        pub(super) fn new(handler: Arc<Mutex<Option<MediaActionHandler>>>) -> Option<Self> {
+            unsafe {
+                let center = MPRemoteCommandCenter::sharedCommandCenter();
+                register(&center.playCommand(), &handler, |_| Some(MediaControlAction::Play));
+                register(&center.pauseCommand(), &handler, |_| Some(MediaControlAction::Pause));
+                register(&center.togglePlayPauseCommand(), &handler, |_| Some(MediaControlAction::Toggle));
+                register(&center.stopCommand(), &handler, |_| Some(MediaControlAction::Stop));
+                register(&center.nextTrackCommand(), &handler, |_| Some(MediaControlAction::Next));
+                register(&center.previousTrackCommand(), &handler, |_| Some(MediaControlAction::Previous));
+                register(&center.changePlaybackPositionCommand(), &handler, |event| {
+                    let event = event.downcast_ref::<MPChangePlaybackPositionCommandEvent>()?;
+                    let secs = unsafe { event.positionTime() };
+                    (secs.is_finite() && secs >= 0.0)
+                        .then(|| MediaControlAction::Seek(Duration::from_secs_f64(secs)))
+                });
+            }
+            Some(Self)
+        }
+
+        pub(super) fn apply_update(&mut self, u: &SmtcUpdate) {
+            unsafe {
+                let center = MPNowPlayingInfoCenter::defaultCenter();
+                if !u.has_track || u.status == SMTC_STATUS_STOPPED {
+                    center.setNowPlayingInfo(None);
+                    return;
+                }
+                let playing = u.status == SMTC_STATUS_PLAYING || u.status == SMTC_STATUS_CHANGING;
+                let title = NSString::from_str(&u.title);
+                let artist = NSString::from_str(&u.artist);
+                let album = NSString::from_str(&u.album);
+                let duration = NSNumber::new_f64(u.duration_ms as f64 / 1000.0);
+                let elapsed = NSNumber::new_f64(u.position_ms as f64 / 1000.0);
+                let rate = NSNumber::new_f64(if playing { u.rate.max(0.0) } else { 0.0 });
+                let keys: [&NSString; 6] = [
+                    MPMediaItemPropertyTitle,
+                    MPMediaItemPropertyArtist,
+                    MPMediaItemPropertyAlbumTitle,
+                    MPMediaItemPropertyPlaybackDuration,
+                    MPNowPlayingInfoPropertyElapsedPlaybackTime,
+                    MPNowPlayingInfoPropertyPlaybackRate,
+                ];
+                let values: [&AnyObject; 6] = [&title, &artist, &album, &duration, &elapsed, &rate];
+                let info: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::from_slices(&keys, &values);
+                center.setNowPlayingInfo(Some(&info));
+            }
         }
     }
 }
