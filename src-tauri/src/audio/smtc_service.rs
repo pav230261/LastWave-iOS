@@ -470,7 +470,7 @@ mod ios {
                 register(&center.previousTrackCommand(), &handler, |_| Some(MediaControlAction::Previous));
                 register(&center.changePlaybackPositionCommand(), &handler, |event| {
                     let event = event.downcast_ref::<MPChangePlaybackPositionCommandEvent>()?;
-                    let secs = unsafe { event.positionTime() };
+                    let secs = event.positionTime();
                     (secs.is_finite() && secs >= 0.0)
                         .then(|| MediaControlAction::Seek(Duration::from_secs_f64(secs)))
                 });
