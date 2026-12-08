@@ -67,6 +67,15 @@ jobs:
           $PB -c 'Add :LSSupportsOpeningDocumentsInPlace bool true' "$PLIST"
           cat "$PLIST"
 
+      - name: Disable code signing in the Xcode project
+        run: |
+          PBX=$(find src-tauri/gen/apple -name project.pbxproj | head -1)
+          echo "Project: $PBX"
+          perl -0pi -e 's/buildSettings = \{/buildSettings = {\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n\t\t\t\tCODE_SIGN_IDENTITY = "";\n\t\t\t\tCODE_SIGN_STYLE = Manual;\n\t\t\t\tDEVELOPMENT_TEAM = "";\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "";/g' "$PBX"
+          # Later duplicate keys win in a pbxproj dict; drop the generated signing values.
+          perl -0pi -e 's/\n\s*CODE_SIGN_STYLE = Automatic;//g; s/\n\s*DEVELOPMENT_TEAM = [A-Z0-9]+;//g; s/\n\s*"CODE_SIGN_IDENTITY\[sdk=iphoneos\*\]" = "[^"]*";//g' "$PBX"
+          grep -n "CODE_SIGN\|DEVELOPMENT_TEAM" "$PBX" | head -40
+
       - name: Build app (unsigned)
         env:
           # Applied to every xcodebuild invocation: build without any signing identity.
@@ -78,7 +87,9 @@ jobs:
           CODE_SIGN_IDENTITY =
           EXPANDED_CODE_SIGN_IDENTITY =
           CODE_SIGN_ENTITLEMENTS =
+          CODE_SIGN_STYLE = Manual
           DEVELOPMENT_TEAM =
+          PROVISIONING_PROFILE_SPECIFIER =
           EOF
           # The archive step is what we need; the export step afterwards wants a signing
           # identity and is allowed to fail.
@@ -86,10 +97,10 @@ jobs:
 
       - name: Package .ipa
         run: |
-          APP=$(find src-tauri/gen/apple -type d -name '*.app' \( -path '*.xcarchive/*' -o -path '*iphoneos*' \) | head -1)
+          APP=$(find src-tauri/gen/apple ~/Library/Developer/Xcode/DerivedData -type d -name '*.app' -path '*iphoneos*' -not -path '*/Intermediates.noindex/*' 2>/dev/null | head -1)
           if [ -z "$APP" ]; then
             echo "::error::No .app bundle was produced"
-            find src-tauri/gen/apple/build -maxdepth 4 || true
+            find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -maxdepth 5 -name '*.app' || true
             exit 1
           fi
           echo "App bundle: $APP"
