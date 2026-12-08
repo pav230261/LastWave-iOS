@@ -21,10 +21,12 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { detectHostPlatform } from '$src/features/audio_output/platformAudio';
+  import { isMobileShell } from '$src/lib/platform';
 
   // macOS keeps native traffic lights (titleBarStyle Overlay, tauri.macos.conf.json):
   // clear their corner (they end around x=74) and skip our own trio.
-  const isMac = detectHostPlatform() === 'macos';
+  // iOS user agents say "like Mac OS X"; only real macOS has traffic-light buttons to clear.
+  const isMac = detectHostPlatform() === 'macos' && !isMobileShell;
   let shortcutMod = $derived(settingsStore.platform === 'macos' ? 'Cmd' : 'Ctrl');
 
   const appWindow = isTauriRuntime() ? getCurrentWindow() : null;
@@ -633,7 +635,7 @@
         </div>
       </div>
 
-      {#if appWindow && !isMac}
+      {#if appWindow && !isMac && !isMobileShell}
         <div class="flex h-full items-center pl-0.5">
           <button
             type="button"

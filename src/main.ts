@@ -1,10 +1,14 @@
 import { mount } from 'svelte';
 import { ipcInvoke, isTauriRuntime } from '$src/lib/ipc';
 import './app.css';
+import './mobile.css';
+import { isMobileShell } from '$src/lib/platform';
 import App from './App.svelte';
 import { startPixelGrid } from '$src/ui/theme/pixelGrid';
 import { startJumpLogger } from '$src/lib/jumpLogger';
 import { renderGovernor } from '$src/app/renderGovernor.svelte';
+
+if (isMobileShell) document.documentElement.classList.add('lw-mobile');
 
 renderGovernor.start();
 

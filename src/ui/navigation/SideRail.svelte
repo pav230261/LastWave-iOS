@@ -8,6 +8,13 @@
   import WaveIcon, { type WaveIconName } from '$src/ui/theme/WaveIcon.svelte';
   import { waveSmoothScroll } from '$src/ui/theme/smoothScroll';
   import { NAV_DESTINATIONS, type NavDestination } from './destinations';
+  import { isMobileShell } from '$src/lib/platform';
+
+  // Phone tab bar: the five places people go most; the rest stay reachable from Settings/Home.
+  const MOBILE_TABS = ['home', 'search', 'playlists', 'library', 'settings'];
+  const mobileTabs = MOBILE_TABS.map((id) => NAV_DESTINATIONS.find((item) => item.id === id)).filter(
+    (item): item is NavDestination => Boolean(item),
+  );
 
   const listen = NAV_DESTINATIONS.filter((item) => item.group === 'listen');
   const collection = NAV_DESTINATIONS.filter((item) => item.group === 'collection');
@@ -24,6 +31,23 @@
   });
 </script>
 
+{#if isMobileShell}
+  <nav class="lw-tabbar" data-lw="sidebar" aria-label="Primary navigation">
+    {#each mobileTabs as item (item.id)}
+      {@const active = activePath === item.route || activePath.startsWith(`${item.route}/`)}
+      <button
+        type="button"
+        class="lw-tab"
+        data-active={active}
+        aria-current={active ? 'page' : undefined}
+        onclick={() => router.navigate(item.route)}
+      >
+        <WaveIcon name={item.icon} size={22} />
+        <span class="lw-tab-label">{t(item.labelKey, item.fallbackLabel)}</span>
+      </button>
+    {/each}
+  </nav>
+{:else}
 <WaveHaze level="l1" enableBlur={false} dataLw="sidebar" class="rail {windowState.railExpanded ? 'expanded' : ''}">
   <nav class="rail-nav" aria-label="Primary navigation">
     {#snippet navItem(route: string, label: string, icon: WaveIconName, active: boolean)}
@@ -80,6 +104,7 @@
     </div>
   </nav>
 </WaveHaze>
+{/if}
 
 <style>
   :global([data-lw="sidebar"].rail) {

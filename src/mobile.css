@@ -1,0 +1,148 @@
+/*
+ * Phone layout (iPhone build). Active when <html> has `lw-mobile` (see lib/platform.ts).
+ * Overrides the desktop shell: safe areas, bottom tab bar, compact player dock,
+ * no window chrome, larger touch targets.
+ */
+
+html.lw-mobile {
+  --lw-tabbar-h: calc(56px + env(safe-area-inset-bottom, 0px));
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+html.lw-mobile body {
+  /* Leave room for the fixed tab bar under everything. */
+  padding-bottom: var(--lw-tabbar-h);
+  box-sizing: border-box;
+  height: 100dvh;
+}
+
+/* ---- Title bar: notch padding, only back + search + profile ---- */
+html.lw-mobile [data-lw='title-bar'] {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+html.lw-mobile .title-bar {
+  gap: 4px;
+  padding-right: 8px;
+}
+html.lw-mobile .title-bar button[aria-label='Toggle navigation'],
+html.lw-mobile .title-bar button[aria-label='Forward'],
+html.lw-mobile .title-bar .command-trigger,
+html.lw-mobile .title-bar button[aria-label='Telegram community'],
+html.lw-mobile .title-bar button[aria-label='Discord server'],
+html.lw-mobile .title-bar [data-lw='window-controls'],
+html.lw-mobile .title-bar .window-controls {
+  display: none !important;
+}
+html.lw-mobile .title-bar [role='search'] {
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0;
+}
+html.lw-mobile .title-bar [role='search'] + * + [data-tauri-drag-region] {
+  display: none;
+}
+html.lw-mobile .title-search-input {
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+}
+
+/* ---- Bottom tab bar ---- */
+html.lw-mobile .lw-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  height: var(--lw-tabbar-h);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: color-mix(in srgb, var(--lw-bg, #111) 88%, transparent);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border-top: 1px solid var(--lw-divider, rgba(255, 255, 255, 0.08));
+}
+html.lw-mobile .lw-tab {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--lw-text-tertiary, #888);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+html.lw-mobile .lw-tab[data-active='true'] {
+  color: var(--lw-text-primary, #fff);
+}
+html.lw-mobile .lw-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Compact player dock: cover, title, play, next; thin progress line on top ---- */
+html.lw-mobile .player-dock {
+  gap: 10px !important;
+  padding: 8px 10px 8px 10px !important;
+  height: auto !important;
+  min-height: 64px;
+}
+html.lw-mobile .dock-left {
+  width: auto !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+}
+html.lw-mobile .dock-center {
+  flex: none !important;
+}
+html.lw-mobile .dock-right,
+html.lw-mobile .dock-track-menu,
+html.lw-mobile .dock-quality-wrap,
+html.lw-mobile .dock-transport-row > button[aria-label='Shuffle'],
+html.lw-mobile .dock-transport-row > button[aria-label='Previous'],
+html.lw-mobile .dock-transport-row > button[aria-label^='Repeat'],
+html.lw-mobile .dock-time {
+  display: none !important;
+}
+html.lw-mobile .dock-transport-row {
+  gap: 6px !important;
+}
+html.lw-mobile .dock-play {
+  width: 44px !important;
+  height: 44px !important;
+}
+html.lw-mobile .dock-glyph {
+  min-width: 40px;
+  min-height: 40px;
+}
+html.lw-mobile .dock-progress {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  width: auto !important;
+  margin: 0 !important;
+}
+
+/* ---- General touch comfort ---- */
+html.lw-mobile .lw-scroll,
+html.lw-mobile main[data-lw='main-stage'] {
+  -webkit-overflow-scrolling: touch;
+}
+html.lw-mobile *:hover {
+  /* Hover styles stick after a tap on touch screens. */
+  transition-duration: 0s;
+}
+
+html.lw-mobile .title-bar form > span[aria-hidden='true'].right-2 {
+  display: none; /* keyboard shortcut hint */
+}
