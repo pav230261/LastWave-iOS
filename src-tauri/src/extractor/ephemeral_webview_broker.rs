@@ -139,11 +139,15 @@ impl TauriBotGuardSession {
         );
         let mut builder = WebviewWindowBuilder::new(app, &label, initial_url)
             .title(BOTGUARD_TITLE)
-            .visible(false)
-            .skip_taskbar(true)
-            .decorations(false)
-            .inner_size(2.0, 2.0)
-            .position(-32000.0, -32000.0);
+            .visible(false);
+        #[cfg(desktop)]
+        {
+            builder = builder
+                .skip_taskbar(true)
+                .decorations(false)
+                .inner_size(2.0, 2.0)
+                .position(-32000.0, -32000.0);
+        }
 
         #[cfg(target_os = "windows")]
         {

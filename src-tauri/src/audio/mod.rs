@@ -4,6 +4,8 @@ pub mod allocator_tuning;
 pub mod audio_analysis;
 pub mod audio_graph;
 pub mod automix_analyzer;
+#[cfg(target_os = "ios")]
+pub mod avplayer_deck;
 pub mod clarity_analysis;
 pub mod dj_mix_planner;
 pub mod ear_calibration;

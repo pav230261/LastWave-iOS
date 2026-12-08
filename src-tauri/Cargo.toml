@@ -111,3 +111,15 @@ souvlaki = { version = "0.8", default-features = false }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 gtk = "0.19"
 webkit2gtk = { version = "3", features = ["v2_38"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# rquickjs ships no prebuilt bindings for iOS; generate them at build time.
+rquickjs = { version = "0.14.0", features = ["bindgen"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-media"] }
+objc2-avf-audio = "0.3"
+objc2-core-media = "0.3"
+objc2-media-player = "0.3"
+block2 = "0.6"
+dispatch2 = "0.3"

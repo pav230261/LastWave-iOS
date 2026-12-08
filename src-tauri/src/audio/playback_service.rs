@@ -1290,7 +1290,10 @@ impl PlaybackService {
             sessions,
             artwork_service,
             on_addon_quota,
+            #[cfg(not(target_os = "ios"))]
             Arc::new(LibmpvDeckFactory),
+            #[cfg(target_os = "ios")]
+            Arc::new(crate::audio::avplayer_deck::AvPlayerDeckFactory),
         )
     }
 

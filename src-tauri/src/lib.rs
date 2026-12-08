@@ -4,6 +4,7 @@ pub mod extractor;
 pub mod integrations;
 pub use firebird_models as models;
 pub mod storage;
+#[cfg(desktop)]
 mod tray;
 
 use std::io::{Read, Write};
@@ -388,6 +389,7 @@ fn show_or_recreate_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         crate::audio::windows_memory::suspend_webview(&win, false);
         crate::audio::windows_memory::set_webview_memory_usage_low(&win, false);
+        #[cfg(desktop)]
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
@@ -399,6 +401,7 @@ fn show_or_recreate_main_window(app: &tauri::AppHandle) {
                 crate::audio::allocator_tuning::tune_linux_webview(&win);
                 #[cfg(windows)]
                 let _ = window_vibrancy::apply_mica(&win, Some(true));
+                #[cfg(desktop)]
                 let _ = win.set_always_on_top(false);
                 let snap = app.state::<AppState>().playback.snapshot();
                 let _ = win.set_title(&crate::audio::taskbar_controls::format_window_title(&snap));
@@ -409,6 +412,7 @@ fn show_or_recreate_main_window(app: &tauri::AppHandle) {
                 ) {
                     tb.attach_to_window(hwnd.0 as isize, Some(&snap));
                 }
+                #[cfg(desktop)]
                 let _ = win.unminimize();
                 let _ = win.show();
                 let _ = win.set_focus();
@@ -882,7 +886,10 @@ pub fn run() {
                 let _ = emit_handle.emit("player:snapshot", &tick);
             }));
 
+            #[cfg(desktop)]
             let tray_result = tray::setup(app);
+            #[cfg(mobile)]
+            let tray_result: Result<(), String> = Err("tray unsupported on mobile".into());
 
             TRAY_READY.store(tray_result.is_ok(), Ordering::SeqCst);
             if let Err(ref err) = tray_result {

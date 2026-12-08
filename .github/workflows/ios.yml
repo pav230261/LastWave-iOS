@@ -1,0 +1,99 @@
+name: iOS build
+
+# Builds an UNSIGNED LastWave.ipa for sideloading (Sideloadly / AltStore / SideStore sign it
+# with your own Apple ID on install). No Apple developer account or secrets needed.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios
+    paths-ignore:
+      - '**/*.md'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          shared-key: ios
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Install xcodegen
+        run: command -v xcodegen || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: bun tauri ios init --ci
+
+      - name: Patch Info.plist (background audio, network, Files app)
+        run: |
+          set -x
+          PLIST=$(find src-tauri/gen/apple -name Info.plist -path '*_iOS/*' | head -1)
+          echo "Info.plist: $PLIST"
+          PB=/usr/libexec/PlistBuddy
+          $PB -c 'Delete :UIBackgroundModes' "$PLIST" || true
+          $PB -c 'Add :UIBackgroundModes array' "$PLIST"
+          $PB -c 'Add :UIBackgroundModes:0 string audio' "$PLIST"
+          $PB -c 'Delete :NSAppTransportSecurity' "$PLIST" || true
+          $PB -c 'Add :NSAppTransportSecurity dict' "$PLIST"
+          $PB -c 'Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true' "$PLIST"
+          $PB -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$PLIST"
+          $PB -c 'Delete :UIFileSharingEnabled' "$PLIST" || true
+          $PB -c 'Add :UIFileSharingEnabled bool true' "$PLIST"
+          $PB -c 'Delete :LSSupportsOpeningDocumentsInPlace' "$PLIST" || true
+          $PB -c 'Add :LSSupportsOpeningDocumentsInPlace bool true' "$PLIST"
+          cat "$PLIST"
+
+      - name: Build app (unsigned)
+        env:
+          # Applied to every xcodebuild invocation: build without any signing identity.
+          XCODE_XCCONFIG_FILE: ${{ github.workspace }}/unsigned.xcconfig
+        run: |
+          cat > unsigned.xcconfig <<'EOF'
+          CODE_SIGNING_ALLOWED = NO
+          CODE_SIGNING_REQUIRED = NO
+          CODE_SIGN_IDENTITY =
+          EXPANDED_CODE_SIGN_IDENTITY =
+          CODE_SIGN_ENTITLEMENTS =
+          DEVELOPMENT_TEAM =
+          EOF
+          # The archive step is what we need; the export step afterwards wants a signing
+          # identity and is allowed to fail.
+          bun tauri ios build --ci || echo "::warning::tauri ios build exited with $? (expected when export needs signing)"
+
+      - name: Package .ipa
+        run: |
+          APP=$(find src-tauri/gen/apple -type d -name '*.app' \( -path '*.xcarchive/*' -o -path '*iphoneos*' \) | head -1)
+          if [ -z "$APP" ]; then
+            echo "::error::No .app bundle was produced"
+            find src-tauri/gen/apple/build -maxdepth 4 || true
+            exit 1
+          fi
+          echo "App bundle: $APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry LastWave.ipa Payload
+          ls -lh LastWave.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LastWave-ipa
+          path: LastWave.ipa
+          if-no-files-found: error

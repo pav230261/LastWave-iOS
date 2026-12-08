@@ -8919,6 +8919,19 @@ impl InnerTubeMusicApi {
                     std::cmp::Ordering::Greater
                 };
             }
+            // AVPlayer (iOS) cannot play WebM/Opus: rank MP4/AAC and HLS above it.
+            #[cfg(target_os = "ios")]
+            {
+                let a_webm = a.stream.mime_type.contains("webm");
+                let b_webm = b.stream.mime_type.contains("webm");
+                if a_webm != b_webm {
+                    return if a_webm {
+                        std::cmp::Ordering::Greater
+                    } else {
+                        std::cmp::Ordering::Less
+                    };
+                }
+            }
             let a_hls = a.stream.mime_type.contains("mpegurl");
             let b_hls = b.stream.mime_type.contains("mpegurl");
             if a_hls != b_hls {

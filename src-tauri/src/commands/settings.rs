@@ -546,116 +546,124 @@ pub fn window_set_mini_mode(
     min_width: Option<f64>,
     min_height: Option<f64>,
 ) -> Result<(), String> {
-    let store = SAVED_WINDOW_BOUNDS.get_or_init(|| Mutex::new(None));
-    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    #[cfg(mobile)]
+    {
+        let _ = (state, window, enabled, width, height, min_width, min_height);
+        return Err("mini player is not available on mobile".into());
+    }
+    #[cfg(desktop)]
+    {
+        let store = SAVED_WINDOW_BOUNDS.get_or_init(|| Mutex::new(None));
+        let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
 
-    if enabled {
-        let layout = MiniWindowLayout {
-            width: width.unwrap_or(380.0),
-            height: height.unwrap_or(78.0),
-            min_width: min_width.unwrap_or(260.0),
-            min_height: min_height.unwrap_or(48.0),
-        };
-        let mut guard = store.lock().map_err(|e| e.to_string())?;
-        if guard.as_ref().is_some_and(|saved| saved.mini_layout == layout) {
-            return Ok(());
-        }
-        if guard.is_none() {
-            let was_maximized = window.is_maximized().unwrap_or(false);
-            let inner = window.inner_size().unwrap_or(PhysicalSize::new(1280, 800));
-            let pos = window.outer_position().unwrap_or(PhysicalPosition::new(100, 100));
-            *guard = Some(SavedWindowBounds {
-                was_maximized,
-                width: inner.width,
-                height: inner.height,
-                x: pos.x,
-                y: pos.y,
-                mini_layout: layout,
-            });
-            if was_maximized {
-                let _ = window.unmaximize();
-            }
-            // The full shell just unmounted; hand its freed pages back to the OS.
-            tauri::async_runtime::spawn(async {
-                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-                crate::audio::windows_memory::trim_windows_working_set();
-                crate::audio::allocator_tuning::trim_linux_heap();
-            });
-        } else {
-            if let Some(saved) = guard.as_mut() {
-                saved.mini_layout = layout;
-            }
-            if let Ok(pos) = window.outer_position() {
-                // Keep right edge anchored when resizing live (e.g. lyrics line appearing).
-                let prev_size = window.inner_size().unwrap_or(PhysicalSize::new(380, 78));
-                let next_phys_w = (layout.width * scale).round() as i32;
-                let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
-                    layout.min_width,
-                    layout.min_height,
-                ))));
-                let _ = window.set_size(Size::Logical(LogicalSize::new(layout.width, layout.height)));
-                let new_x = pos.x + prev_size.width as i32 - next_phys_w;
-                let _ = window.set_position(Position::Physical(PhysicalPosition::new(new_x.max(0), pos.y.max(0))));
+        if enabled {
+            let layout = MiniWindowLayout {
+                width: width.unwrap_or(380.0),
+                height: height.unwrap_or(78.0),
+                min_width: min_width.unwrap_or(260.0),
+                min_height: min_height.unwrap_or(48.0),
+            };
+            let mut guard = store.lock().map_err(|e| e.to_string())?;
+            if guard.as_ref().is_some_and(|saved| saved.mini_layout == layout) {
                 return Ok(());
             }
-        }
+            if guard.is_none() {
+                let was_maximized = window.is_maximized().unwrap_or(false);
+                let inner = window.inner_size().unwrap_or(PhysicalSize::new(1280, 800));
+                let pos = window.outer_position().unwrap_or(PhysicalPosition::new(100, 100));
+                *guard = Some(SavedWindowBounds {
+                    was_maximized,
+                    width: inner.width,
+                    height: inner.height,
+                    x: pos.x,
+                    y: pos.y,
+                    mini_layout: layout,
+                });
+                if was_maximized {
+                    let _ = window.unmaximize();
+                }
+                // The full shell just unmounted; hand its freed pages back to the OS.
+                tauri::async_runtime::spawn(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    crate::audio::windows_memory::trim_windows_working_set();
+                    crate::audio::allocator_tuning::trim_linux_heap();
+                });
+            } else {
+                if let Some(saved) = guard.as_mut() {
+                    saved.mini_layout = layout;
+                }
+                if let Ok(pos) = window.outer_position() {
+                    // Keep right edge anchored when resizing live (e.g. lyrics line appearing).
+                    let prev_size = window.inner_size().unwrap_or(PhysicalSize::new(380, 78));
+                    let next_phys_w = (layout.width * scale).round() as i32;
+                    let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+                        layout.min_width,
+                        layout.min_height,
+                    ))));
+                    let _ = window.set_size(Size::Logical(LogicalSize::new(layout.width, layout.height)));
+                    let new_x = pos.x + prev_size.width as i32 - next_phys_w;
+                    let _ = window.set_position(Position::Physical(PhysicalPosition::new(new_x.max(0), pos.y.max(0))));
+                    return Ok(());
+                }
+            }
 
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
-            layout.min_width,
-            layout.min_height,
-        ))));
-        let _ = window.set_size(Size::Logical(LogicalSize::new(layout.width, layout.height)));
+            let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+                layout.min_width,
+                layout.min_height,
+            ))));
+            let _ = window.set_size(Size::Logical(LogicalSize::new(layout.width, layout.height)));
 
-        let phys_w = (layout.width * scale).round() as i32;
-        let phys_h = (layout.height * scale).round() as i32;
-        if let Ok(Some(mon)) = window.current_monitor() {
-            let work = mon.work_area();
-            let min_x = work.position.x;
-            let min_y = work.position.y;
-            let max_x = (min_x + work.size.width as i32 - phys_w).max(min_x);
-            let max_y = (min_y + work.size.height as i32 - phys_h).max(min_y);
+            let phys_w = (layout.width * scale).round() as i32;
+            let phys_h = (layout.height * scale).round() as i32;
+            if let Ok(Some(mon)) = window.current_monitor() {
+                let work = mon.work_area();
+                let min_x = work.position.x;
+                let min_y = work.position.y;
+                let max_x = (min_x + work.size.width as i32 - phys_w).max(min_x);
+                let max_y = (min_y + work.size.height as i32 - phys_h).max(min_y);
 
-            let saved_x = state.prefs.get_double("lw_mini_pos_x");
-            let saved_y = state.prefs.get_double("lw_mini_pos_y");
-            let (tx, ty) = match (saved_x, saved_y) {
-                (Some(lx), Some(ly)) if lx.is_finite() && ly.is_finite() => (
-                    ((lx * scale).round() as i32).clamp(min_x, max_x),
-                    ((ly * scale).round() as i32).clamp(min_y, max_y),
-                ),
-                _ => ((max_x - (20.0 * scale) as i32).max(min_x), (max_y - (20.0 * scale) as i32).max(min_y)),
-            };
-            let _ = window.set_position(Position::Physical(PhysicalPosition::new(tx, ty)));
-        }
+                let saved_x = state.prefs.get_double("lw_mini_pos_x");
+                let saved_y = state.prefs.get_double("lw_mini_pos_y");
+                let (tx, ty) = match (saved_x, saved_y) {
+                    (Some(lx), Some(ly)) if lx.is_finite() && ly.is_finite() => (
+                        ((lx * scale).round() as i32).clamp(min_x, max_x),
+                        ((ly * scale).round() as i32).clamp(min_y, max_y),
+                    ),
+                    _ => ((max_x - (20.0 * scale) as i32).max(min_x), (max_y - (20.0 * scale) as i32).max(min_y)),
+                };
+                let _ = window.set_position(Position::Physical(PhysicalPosition::new(tx, ty)));
+            }
 
-        let _ = window.set_always_on_top(true);
-        let _ = window.set_focus();
-    } else {
-        if let Ok(pos) = window.outer_position() {
-            state.prefs.set_double("lw_mini_pos_x", pos.x as f64 / scale);
-            state.prefs.set_double("lw_mini_pos_y", pos.y as f64 / scale);
-        }
-        let _ = window.set_always_on_top(false);
-        // Same floor as tauri.conf.json: 900x600 kept Windows from snapping the window into
-        // half/quarter layouts at 125-150% scaling (a 150% half screen is 640 logical wide).
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(600.0, 330.0))));
+            let _ = window.set_always_on_top(true);
+            let _ = window.set_focus();
+        } else {
+            if let Ok(pos) = window.outer_position() {
+                state.prefs.set_double("lw_mini_pos_x", pos.x as f64 / scale);
+                state.prefs.set_double("lw_mini_pos_y", pos.y as f64 / scale);
+            }
+            let _ = window.set_always_on_top(false);
+            // Same floor as tauri.conf.json: 900x600 kept Windows from snapping the window into
+            // half/quarter layouts at 125-150% scaling (a 150% half screen is 640 logical wide).
+            let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(600.0, 330.0))));
 
-        let prev = store.lock().map_err(|e| e.to_string())?.take();
-        if let Some(prev) = prev {
-            let _ = window.set_size(Size::Physical(PhysicalSize::new(
-                prev.width.max(600),
-                prev.height.max(330),
-            )));
-            let _ = window.set_position(Position::Physical(PhysicalPosition::new(prev.x, prev.y)));
-            if prev.was_maximized {
+            let prev = store.lock().map_err(|e| e.to_string())?.take();
+            if let Some(prev) = prev {
+                let _ = window.set_size(Size::Physical(PhysicalSize::new(
+                    prev.width.max(600),
+                    prev.height.max(330),
+                )));
+                let _ = window.set_position(Position::Physical(PhysicalPosition::new(prev.x, prev.y)));
+                if prev.was_maximized {
+                    let _ = window.maximize();
+                }
+            } else {
                 let _ = window.maximize();
             }
-        } else {
-            let _ = window.maximize();
+            let _ = window.set_focus();
         }
-        let _ = window.set_focus();
-    }
 
-    Ok(())
+        return Ok(());
+    }
 }
 
 // Addons

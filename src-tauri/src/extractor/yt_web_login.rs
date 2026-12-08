@@ -229,6 +229,7 @@ impl TauriLoginWebviewSession {
             builder = builder.window_classname(super::yt_webview_guard::YT_SIGN_IN_WINDOW_CLASS);
         }
 
+        #[cfg(desktop)]
         if park {
             builder = builder.position(-32000.0, -32000.0);
         } else {
@@ -425,10 +426,13 @@ impl LoginWebviewSession for TauriLoginWebviewSession {
     fn unpark_centered(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             if self.parked.swap(false, Ordering::AcqRel) {
-                let _ = self.window.set_size(LogicalSize::new(480.0, 760.0));
-                let _ = self.window.center();
-                let _ = self.window.set_position(LogicalPosition::new(100.0, 80.0));
-                let _ = self.window.center();
+                #[cfg(desktop)]
+                {
+                    let _ = self.window.set_size(LogicalSize::new(480.0, 760.0));
+                    let _ = self.window.center();
+                    let _ = self.window.set_position(LogicalPosition::new(100.0, 80.0));
+                    let _ = self.window.center();
+                }
             }
             Ok(())
         })
