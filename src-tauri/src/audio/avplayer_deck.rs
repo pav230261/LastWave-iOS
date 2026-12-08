@@ -67,8 +67,12 @@ pub struct AvPlayerDeck {
     props: Mutex<HashMap<String, String>>,
     /// True once the current item has played to its end (cleared by `open`).
     completed: Arc<AtomicBool>,
-    /// Bumped by `open` so the poller can tell items apart.
+    /// Bumped by `open`/`stop` so the poller can tell items apart.
     generation: Arc<AtomicU64>,
+    /// Generation of the item AVPlayer actually holds. Commands run asynchronously on the
+    /// main queue, so for a moment after `open` the player still has the previous (often
+    /// finished) item; events are ignored until this catches up with `generation`.
+    loaded_generation: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     event_tx: mpsc::UnboundedSender<DeckEvent>,
     event_rx: Mutex<Option<mpsc::UnboundedReceiver<DeckEvent>>>,
@@ -97,6 +101,7 @@ impl AvPlayerDeck {
             props: Mutex::new(HashMap::new()),
             completed: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
+            loaded_generation: Arc::new(AtomicU64::new(0)),
             stop: Arc::new(AtomicBool::new(false)),
             event_tx,
             event_rx: Mutex::new(Some(event_rx)),
@@ -134,6 +139,7 @@ impl AvPlayerDeck {
         let state = Arc::clone(&self.state);
         let completed = Arc::clone(&self.completed);
         let generation = Arc::clone(&self.generation);
+        let loaded_generation = Arc::clone(&self.loaded_generation);
         let stop = Arc::clone(&self.stop);
         let tx = self.event_tx.clone();
         std::thread::Builder::new()
@@ -165,6 +171,10 @@ impl AvPlayerDeck {
                     });
                     let (tcs, pos, dur, status, err, has_item) = sample;
                     let gen = generation.load(Ordering::SeqCst);
+                    if loaded_generation.load(Ordering::SeqCst) != gen {
+                        // Sampled the previous item; its state means nothing for the new one.
+                        continue;
+                    }
 
                     if status == AVPlayerItemStatus::Failed && reported_error_gen != gen {
                         reported_error_gen = gen;
@@ -318,6 +328,7 @@ impl MpvDeck for AvPlayerDeck {
         let rate = self.state().rate as f32;
         self.log(format!("open gen={gen} play={play} start={start:?}"));
         let tx = self.event_tx.clone();
+        let loaded_generation = Arc::clone(&self.loaded_generation);
         self.on_main(move |p, mtm| unsafe {
             let nsurl = if url.starts_with('/') {
                 Some(NSURL::fileURLWithPath(&NSString::from_str(&url)))
@@ -325,6 +336,8 @@ impl MpvDeck for AvPlayerDeck {
                 NSURL::URLWithString(&NSString::from_str(&url))
             };
             let Some(nsurl) = nsurl else {
+                p.replaceCurrentItemWithPlayerItem(None);
+                loaded_generation.store(gen, Ordering::SeqCst);
                 let _ = tx.send(DeckEvent::Error(format!("invalid URL: {url}")));
                 return;
             };
@@ -344,6 +357,7 @@ impl MpvDeck for AvPlayerDeck {
             let asset = AVURLAsset::URLAssetWithURL_options(&nsurl, options.as_deref());
             let item = AVPlayerItem::playerItemWithAsset(&asset, mtm);
             p.replaceCurrentItemWithPlayerItem(Some(&item));
+            loaded_generation.store(gen, Ordering::SeqCst);
             if let Some(s) = start {
                 p.seekToTime(CMTime::with_seconds(s.as_secs_f64(), 1000));
             }
@@ -373,10 +387,12 @@ impl MpvDeck for AvPlayerDeck {
     }
 
     fn stop(&self) -> Result<(), String> {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.on_main(|p, _| unsafe {
+        let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let loaded_generation = Arc::clone(&self.loaded_generation);
+        self.on_main(move |p, _| unsafe {
             p.pause();
             p.replaceCurrentItemWithPlayerItem(None);
+            loaded_generation.store(gen, Ordering::SeqCst);
         });
         if let Ok(mut st) = self.state.lock() {
             st.position = Duration::ZERO;

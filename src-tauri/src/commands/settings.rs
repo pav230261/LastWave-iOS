@@ -402,9 +402,14 @@ pub fn diagnostics_export_logs(state: State<'_, AppState>) -> Result<String, Str
         PlayDiag::dump(),
     );
 
+    // iOS: Documents is the only folder the user can reach (Files app → On My iPhone → LastWave).
+    #[cfg(target_os = "ios")]
+    let dest_dir = dirs::document_dir().unwrap_or_else(|| state.app_support_dir.clone());
+    #[cfg(not(target_os = "ios"))]
     let dest_dir = dirs::download_dir()
         .or_else(dirs::desktop_dir)
         .unwrap_or_else(|| state.app_support_dir.clone());
+    let _ = std::fs::create_dir_all(&dest_dir);
     let dest = dest_dir.join(LogBundle::suggested_name(None));
     let saved = LogBundle::export_to_path(&report, &dest).map_err(|e| e.to_string())?;
     LogBundle::reveal_file(&saved);

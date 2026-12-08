@@ -8,7 +8,20 @@ import { startPixelGrid } from '$src/ui/theme/pixelGrid';
 import { startJumpLogger } from '$src/lib/jumpLogger';
 import { renderGovernor } from '$src/app/renderGovernor.svelte';
 
-if (isMobileShell) document.documentElement.classList.add('lw-mobile');
+if (isMobileShell) {
+  document.documentElement.classList.add('lw-mobile');
+  // Behave like a native app: no pinch zoom (iOS fires non-standard gesture* events for it).
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+  }
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (event.touches.length > 1) event.preventDefault();
+    },
+    { passive: false },
+  );
+}
 
 renderGovernor.start();
 

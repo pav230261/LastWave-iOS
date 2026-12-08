@@ -146,3 +146,23 @@ html.lw-mobile *:hover {
 html.lw-mobile .title-bar form > span[aria-hidden='true'].right-2 {
   display: none; /* keyboard shortcut hint */
 }
+
+/* No double-tap zoom, no text selection callouts: feel like a native app. */
+html.lw-mobile,
+html.lw-mobile body {
+  touch-action: pan-x pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.lw-mobile input,
+html.lw-mobile textarea,
+html.lw-mobile [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+  font-size: max(16px, 1em); /* smaller text makes iOS zoom in on focus */
+}
+html.lw-mobile button,
+html.lw-mobile a {
+  touch-action: manipulation;
+}
