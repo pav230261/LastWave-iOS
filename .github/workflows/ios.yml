@@ -95,6 +95,7 @@ jobs:
           CODE_SIGN_STYLE = Manual
           DEVELOPMENT_TEAM =
           PROVISIONING_PROFILE_SPECIFIER =
+          OTHER_LDFLAGS = $(inherited) -framework AVFoundation -framework AVFAudio -framework CoreMedia -framework MediaPlayer
           EOF
           # The archive step is what we need; the export step afterwards wants a signing
           # identity and is allowed to fail.
@@ -109,6 +110,12 @@ jobs:
             exit 1
           fi
           echo "App bundle: $APP"
+          BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          if [ ! -f "$BIN" ]; then
+            echo "::error::App bundle has no executable (the Xcode build failed, see the build step)"
+            exit 1
+          fi
+          ls -lh "$BIN"
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
           zip -qry LastWave.ipa Payload
